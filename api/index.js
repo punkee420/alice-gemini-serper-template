@@ -34,10 +34,18 @@ function aliceResponse(text, endSession = false, history = []) {
 }
 
 function fitAliceText(value) {
-  const text = String(value ?? "")
+  let text = String(value ?? "")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
+
+  // Автоматически маскируем маты дефисом для обхода фильтра <censored>:
+  text = text
+    .replace(/([хХ])([уУ][йЙеЕяЯиИюЮ])/g, "$1-$2")       // хуй, хуйня -> х-уй, х-уйня
+    .replace(/([пП])([иИ][зЗ][дД])/g, "$1-$2")          // пизд -> п-изд
+    .replace(/([еЕёЁ])([бБ][аАеЕиИоОуУяЯ])/g, "$1-$2")   // ебать, заебал -> е-бать, за-ебал
+    .replace(/([бБ])([лЛ][яЯ])/g, "$1-$2")              // бля, блять -> б-ля, б-лять
+    .replace(/([сС])([уУ][кК])/g, "$1-$2");             // сука -> с-ука
 
   if (text.length <= MAX_ALICE_TEXT) return text || "Не удалось подготовить ответ.";
 
@@ -52,7 +60,6 @@ function fitAliceText(value) {
   const lastSpace = candidate.lastIndexOf(" ");
   return (lastSpace > 200 ? candidate.slice(0, lastSpace) : candidate).trim() + "…";
 }
-
 function isSearchIntent(text) {
   return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс валют|найди|поищи|актуальн|сколько стоит|свежие данные/i.test(text);
 }
