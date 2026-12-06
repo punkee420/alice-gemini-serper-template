@@ -205,11 +205,14 @@ export default async function handler(req, res) {
 
   const startedAt = Date.now();
   const remainingMs = () => TOTAL_RESPONSE_BUDGET_MS - (Date.now() - startedAt);
-  const body = req.body && typeof req.body === "object" ? req.body : {};
-  const text = String(body?.request?.command || body?.request?.original_utterance || "").trim();
+const body = req.body && typeof req.body === "object" ? req.body : {};
+  const isNewSession = Boolean(body?.session?.new);
+  const command = String(body?.request?.command || "").trim();
+  const text = String(command || body?.request?.original_utterance || "").trim();
   const oldHistory = safeHistory(body?.state?.session?.history);
 
-  if (!text) {
+  // Если это только запуск навыка или запрос пустой — сразу отдаем приветствие, не трогая Gemini:
+  if (isNewSession || !command || !text) {
     return res.status(200).json(aliceResponse(
       "Здарова, чепуха!",
       false,
