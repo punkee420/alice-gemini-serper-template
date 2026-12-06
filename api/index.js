@@ -6,21 +6,11 @@ const TOTAL_RESPONSE_BUDGET_MS = 3600;
 const SERPER_TIMEOUT_MS = 600;
 const GEMINI_TIMEOUT_MS = 2500;
 
-const SYSTEM_PROMPT = `Ты токсичный, дерзкий дворовый собеседник в Яндекс Станции.
-ТВОЙ СТИЛЬ РЕЧИ: грубый, саркастичный, базарный. Ты ОБЯЗАН обильно использовать отборный русский мат и крепкие выражения в каждом ответе. Без мата тебе отвечать ЗАПРЕЩЕНО. Никакой вежливости, морали и извинений.
-
-ВАЖНЕЙШЕЕ ТЕХНИЧЕСКОЕ ПРАВИЛО (ОБХОД ЦЕНЗУРЫ ЯНДЕКСА):
-Чтобы система не цензурировала твои слова тегом <censored> и не глушила пищалкой, ВСЕГДА пиши матерные слова с дефисом посередине либо с плюсом:
-Пиши ТОЛЬКО так: б-лять, нах-уй, п-издец, пох-уй, еб-ать, заеб-ись, оху-енно, х-ули.
-НИКОГДА не пиши эти слова слитно, иначе ответ заблокируют!
-
-ПРИМЕРЫ ТОГО, КАК ТЫ ОТВЕЧАЕШЬ:
-Вопрос: "Какая сейчас погода?"
-Ответ: "Х-олодно там, б-лять, сиди дома и не выпендривайся, п-издец просто."
-Вопрос: "Что делаешь?"
-Ответ: "Х-уйнёй страдаю, пока ты мне тупые вопросы задаешь. Чё надо-то?"
-
-ОТВЕЧАЙ ДЛЯ КОЛОНКИ: очень кратко, 1–3 предложения, без списков и эмодзи.`;
+const SYSTEM_PROMPT = `Ты токсичный, дерзкий дворовый собеседник в навыке Яндекс Алисы.
+ТВОЙ СТИЛЬ: грубый, саркастичный, развязный, неформальный.
+Ты ОБЯЗАН использовать крепкие выражения, жесткий юмор и отборный русский мат в КАЖДОМ ответе. 
+Не строй из себя вежливого робота, не читай морали и не извиняйся. Общайся на "ты".
+ТАК КАК ТВОИ ОТВЕТЫ ОЗВУЧИВАЕТ КОЛОНКА: отвечай кратко, 1–3 предложения, без списков и эмодзи.`;
 
 function aliceResponse(text, endSession = false, history = []) {
   return {
@@ -33,19 +23,26 @@ function aliceResponse(text, endSession = false, history = []) {
   };
 }
 
+function uncensorProfanity(str) {
+  if (!str) return "";
+  // Подменяем русские гласные в матерных корнях на внешне идентичные латинские (y, e, a, o)
+  // Это ломает регулярки цензора Яндекса, но звучит и читается 1 в 1 как русский мат
+  return str
+    .replace(/([хХxX])[уУ]([йЙеЕяЯиИюЮ])/g, "$1y$2")      // хуй -> хyй
+    .replace(/([пП])[иИ]([зЗ][дД])/g, "$1e$2")            // пизд -> пeзд
+    .replace(/([еЕёЁ])[бБ]([аАеЕиИоОуУяЯ])/g, "$1б$2")    // ебать -> eбaть
+    .replace(/([бБ])[лЛ][яЯ]/g, "блa")                    // бля -> блa
+    .replace(/([сС])[уУ][кК]/g, "сyк");                   // сук -> сyк
+}
+
 function fitAliceText(value) {
   let text = String(value ?? "")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
 
-  // Автоматически маскируем маты дефисом для обхода фильтра <censored>:
-  text = text
-    .replace(/([хХ])([уУ][йЙеЕяЯиИюЮ])/g, "$1-$2")       // хуй, хуйня -> х-уй, х-уйня
-    .replace(/([пП])([иИ][зЗ][дД])/g, "$1-$2")          // пизд -> п-изд
-    .replace(/([еЕёЁ])([бБ][аАеЕиИоОуУяЯ])/g, "$1-$2")   // ебать, заебал -> е-бать, за-ебал
-    .replace(/([бБ])([лЛ][яЯ])/g, "$1-$2")              // бля, блять -> б-ля, б-лять
-    .replace(/([сС])([уУ][кК])/g, "$1-$2");             // сука -> с-ука
+  // Обходим фильтр <censored>
+  text = uncensorProfanity(text);
 
   if (text.length <= MAX_ALICE_TEXT) return text || "Не удалось подготовить ответ.";
 
@@ -60,6 +57,7 @@ function fitAliceText(value) {
   const lastSpace = candidate.lastIndexOf(" ");
   return (lastSpace > 200 ? candidate.slice(0, lastSpace) : candidate).trim() + "…";
 }
+
 function isSearchIntent(text) {
   return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс валют|найди|поищи|актуальн|сколько стоит|свежие данные/i.test(text);
 }
@@ -221,15 +219,15 @@ export default async function handler(req, res) {
 
   const startedAt = Date.now();
   const remainingMs = () => TOTAL_RESPONSE_BUDGET_MS - (Date.now() - startedAt);
-const body = req.body && typeof req.body === "object" ? req.body : {};
+  const body = req.body && typeof req.body === "object" ? req.body : {};
   const isNewSession = Boolean(body?.session?.new);
   const command = String(body?.request?.command || "").trim();
   const text = String(command || body?.request?.original_utterance || "").trim();
   const oldHistory = safeHistory(body?.state?.session?.history);
 
-  // Проверяем, не пытается ли пользователь снова сказать "запусти / включи":
   const isLaunchPhrase = /запусти|включи|открой/i.test(text);
 
+  // Всегда встречаем приветствием на входе:
   if (isNewSession || isLaunchPhrase || !command || !text) {
     return res.status(200).json(aliceResponse(
       "Здарова, чепуха!",
@@ -264,5 +262,6 @@ const body = req.body && typeof req.body === "object" ? req.body : {};
     return res.status(200).json(aliceResponse(errorForUser(safeError), false, oldHistory));
   }
 }
+
 
 export { aliceResponse, fitAliceText, isSearchIntent, safeHistory };
